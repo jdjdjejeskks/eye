@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>I SEE YOU</title>
+  <title>I SEE YOU 3D</title>
   <script src="https://telegram.org"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -20,9 +20,8 @@
       -webkit-user-select: none;
     }
     pre {
-      font-size: calc(100vw / 27);
-      line-height: 1.15;
-      letter-spacing: 0px;
+      font-size: calc(100vw / 31);
+      line-height: 1.08;
       text-align: center;
     }
   </style>
@@ -31,7 +30,6 @@
   <pre id="screen"></pre>
 
   <script>
-    // Настройка окна Telegram Mini App
     const tg = window.Telegram?.WebApp;
     if (tg) {
       tg.ready();
@@ -41,31 +39,36 @@
     }
 
     const screen = document.getElementById('screen');
-    const WIDTH = 44;
-    const HEIGHT = 24;
+    const W = 50;
+    const H = 28;
     const TEXT = "I SEE YOU";
     const GLITCH = "@#$%&*?!01/\\|<>";
 
-    let t = 0, bt = 0, blink = 0, isBlinking = false;
-    let lx = 0, ly = 0, tx = 0, ty = 0;
+    // Углы поворота 3D-сферы (yaw - влево/вправо, pitch - вверх/вниз)
+    let yaw = 0, pitch = 0;
+    let targetYaw = 0, targetPitch = 0;
+    let t = 0, blinkTimer = 0, blink = 0, isBlinking = false;
     let touchTimeout = null;
 
-    // Глаз следит за пальцем при касании экрана
-    function handleMove(clientX, clientY) {
+    // 3D-вращение глаза за пальцем
+    function handleTouch(clientX, clientY) {
       const nx = (clientX / window.innerWidth) * 2 - 1;
       const ny = (clientY / window.innerHeight) * 2 - 1;
-      tx = nx * 4.5;
-      ty = ny * 2.0;
+      targetYaw = nx * 0.75;   // Поворот сферы до 45 градусов
+      targetPitch = -ny * 0.55;
       clearTimeout(touchTimeout);
-      touchTimeout = setTimeout(() => { tx = 0; ty = 0; }, 1500);
+      touchTimeout = setTimeout(() => {
+        targetYaw = 0;
+        targetPitch = 0;
+      }, 1500);
     }
 
     window.addEventListener('touchmove', (e) => {
-      if (e.touches[0]) handleMove(e.touches[0].clientX, e.touches[0].clientY);
+      if (e.touches[0]) handleTouch(e.touches[0].clientX, e.touches[0].clientY);
     });
     window.addEventListener('touchstart', (e) => {
-      if (e.touches[0]) handleMove(e.touches[0].clientX, e.touches[0].clientY);
-      if (tg?.HapticFeedback) tg.HapticFeedback.impactOccurred('heavy');
+      if (e.touches[0]) handleTouch(e.touches[0].clientX, e.touches[0].clientY);
+      if (tg?.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
     });
 
     function glitchStr(txt, p) {
@@ -75,35 +78,37 @@
     }
 
     function render() {
-      const glitch = Math.random() < 0.06;
-      const txt = glitchStr(TEXT, glitch ? 0.45 : 0.04);
-      const textCol = glitch ? '#ff1a1a' : '#b30000';
+      const glitch = Math.random() < 0.05;
+      const txt = glitchStr(TEXT, glitch ? 0.45 : 0.03);
+      const textCol = glitch ? '#ff1a1a' : '#cc0000';
       const spaced = txt.split('').join(' ');
-      const pad = Math.max(0, Math.floor((WIDTH - spaced.length) / 2));
+      const pad = Math.max(0, Math.floor((W - spaced.length) / 2));
 
-      const cx = WIDTH / 2.0;
-      const cy = HEIGHT / 2.0 + 2;
-      const rx = 19.0;
-      const ry = 6.8 * (1.0 - blink);
-      const irisR = 4.4;
-      const pupilR = 1.9 + Math.sin(t * 5) * 0.2;
-      const ix = cx + lx;
-      const iy = cy + ly;
+      const cx = W / 2.0;
+      const cy = H / 2.0 + 1.5;
+      const R = 11.2; // Радиус 3D-сферы
+
+      // Предвычисляем синусы и косинусы для 3D-поворота
+      const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+      const cosP = Math.cos(pitch), sinP = Math.sin(pitch);
+
+      // Направление источника света (сверху-слева-спереди) для объемных теней
+      const lx = -0.35, ly = -0.45, lz = 0.82;
 
       let html = '';
 
-      for (let y = 0; y < HEIGHT; y++) {
-        if (y === 2) {
-          const leftSpace = ' '.repeat(pad);
-          const rightSpace = ' '.repeat(Math.max(0, WIDTH - pad - spaced.length));
-          html += `${leftSpace}<span style="color:${textCol};font-weight:bold">${spaced}</span>${rightSpace}\n`;
+      for (let y = 0; y < H; y++) {
+        if (y === 1) {
+          const left = ' '.repeat(pad);
+          const right = ' '.repeat(Math.max(0, W - pad - spaced.length));
+          html += `${left}<span style="color:${textCol};font-weight:bold;letter-spacing:1px">${spaced}</span>${right}\n`;
           continue;
         }
 
         let currentColor = '';
         let buffer = '';
 
-        const pushChar = (ch, color) => {
+        const push = (ch, color) => {
           if (color === currentColor) {
             buffer += ch;
           } else {
@@ -115,65 +120,93 @@
           }
         };
 
-        for (let x = 0; x < WIDTH; x++) {
-          const dx = (x - cx) / rx;
+        for (let x = 0; x < W; x++) {
+          // Нормализованные координаты на экране (учитываем вытянутость символов 0.52)
+          const nx = ((x - cx) * 0.52) / R;
+          const ny = (y - cy) / R;
+          const r2 = nx * nx + ny * ny;
 
-          if (Math.abs(dx) >= 1.0 || ry <= 0.35) {
-            if (Math.abs(y - cy) < 0.55 && Math.abs(dx) < 1.0) {
-              pushChar('=', '#5c0000');
-            } else if (Math.random() < (glitch ? 0.02 : 0.002)) {
-              const noise = '.:*'[Math.floor(Math.random() * 3)];
-              pushChar(noise, '#333333');
+          // Если точка за пределами 3D-сферы глаза
+          if (r2 > 1.0) {
+            if (Math.random() < (glitch ? 0.015 : 0.0015)) {
+              push('.:*'[Math.floor(Math.random() * 3)], '#2b2b2b');
             } else {
-              pushChar(' ', '');
+              push(' ', '');
             }
             continue;
           }
 
-          const maxY = ry * Math.pow(Math.cos(dx * Math.PI / 2.0), 1.3);
-          const dy = y - cy;
+          // Вычисляем Z-координату на поверхности сферы (объем!)
+          const nz = Math.sqrt(1.0 - r2);
 
-          if (Math.abs(dy) > maxY) {
-            if (Math.abs(dy) - maxY < 0.85) {
-              pushChar('#', '#800000');
+          // Проверка моргания (веко накрывает сферу сверху и снизу)
+          const lidLimit = (1.0 - blink) * Math.sqrt(Math.max(0, 1.0 - nx * nx));
+          if (Math.abs(ny) > lidLimit) {
+            if (Math.abs(ny) - lidLimit < 0.08) {
+              push('=', '#660000'); // Край века
             } else {
-              pushChar(' ', '');
+              // Текстура закрытого века с учетом 3D-освещения
+              const lidShade = Math.max(0.1, nx * lx + ny * ly + nz * lz);
+              push(lidShade > 0.5 ? ':' : '.', '#2a0505');
             }
             continue;
           }
 
-          const dist = Math.sqrt(Math.pow((x - ix) * 0.55, 2) + Math.pow(y - iy, 2));
+          // Освещенность точки на сфере (дает 3D-объем и тени по краям)
+          const light = Math.max(0, nx * lx + ny * ly + nz * lz);
 
-          if (dist < pupilR) {
-            if (Math.abs(x - (ix - 1.1)) < 0.8 && Math.abs(y - (iy - 0.7)) < 0.6) {
-              pushChar('@', '#ffffff');
+          // Поворачиваем координаты точки в систему координат самого глазного яблока
+          // 1. Поворот по вертикали (pitch)
+          const y1 = ny * cosP - nz * sinP;
+          const z1 = ny * sinP + nz * cosP;
+          // 2. Поворот по горизонтали (yaw)
+          const rx = nx * cosY + z1 * sinY;
+          const ry = y1;
+          const rz = -nx * sinY + z1 * cosY;
+
+          // Угол от центра зрачка по поверхности сферы (если rz > 0 — передняя полусфера)
+          const distFromCenter = Math.sqrt(rx * rx + ry * ry);
+          const pupilRadius = 0.21 + Math.sin(t * 5) * 0.015;
+          const irisRadius = 0.48;
+
+          // Острый блик света на роговице (не двигается вместе со зрачком, как на настоящем стекле)
+          const specDist = Math.sqrt(Math.pow(nx + 0.28, 2) + Math.pow(ny + 0.32, 2));
+
+          if (specDist < 0.085 && nz > 0.5) {
+            push('@', '#ffffff'); // Яркий объемный блик
+          } else if (rz > 0 && distFromCenter < pupilRadius) {
+            // Бездонный черный 3D-зрачок
+            push('#', '#050505');
+          } else if (rz > 0 && distFromCenter < irisRadius) {
+            // Объемная радужка с радиальными волокнами
+            const angle = Math.atan2(ry, rx);
+            const fibers = Math.sin(angle * 24 + t) * 0.5 + Math.cos(distFromCenter * 35) * 0.5;
+            if (distFromCenter > irisRadius - 0.04) {
+              push('@', '#400000'); // Темный лимб (ободок радужки)
+            } else if (fibers > 0.2) {
+              push('*', light > 0.4 ? '#ff2a2a' : '#b30000');
             } else {
-              pushChar('#', '#0a0a0a');
-            }
-          } else if (dist < irisR) {
-            const ang = Math.atan2(y - iy, (x - ix) * 0.55);
-            const tex = Math.sin(ang * 14 + t * 2) + Math.cos(dist * 3);
-            if (dist > irisR - 0.6) {
-              pushChar('@', '#4d0000');
-            } else if (tex > 0.3) {
-              pushChar('*', '#ff1a1a');
-            } else {
-              pushChar(':', '#990000');
+              push(':', light > 0.4 ? '#cc0000' : '#660000');
             }
           } else {
-            const sh = Math.pow(Math.abs(dy) / maxY, 2) + Math.pow(dx, 2);
-            const vein = Math.sin(x * 0.5 + Math.sin(y * 0.8) * 2) * Math.cos(y * 0.7);
-            if (sh > 0.85) {
-              pushChar('%', '#5c0000');
-            } else if (vein > 0.72) {
-              pushChar('~', '#cc0000');
-            } else if (sh > 0.55) {
-              pushChar(':', '#888888');
+            // Объемная белковая оболочка (склера) с тенями и 3D-сосудами
+            const veinWave = Math.sin(rx * 14 + Math.sin(ry * 16) * 2) * Math.cos(ry * 12 - rx * 8);
+            if (veinWave > 0.78 && distFromCenter > irisRadius + 0.05) {
+              push('~', light > 0.4 ? '#cc0000' : '#590000'); // Капилляры на сфере
+            } else if (light > 0.75) {
+              push('@', '#f0f0f0'); // Самая светлая выпуклая часть
+            } else if (light > 0.55) {
+              push('#', '#bcbcbc');
+            } else if (light > 0.35) {
+              push('+', '#808080');
+            } else if (light > 0.18) {
+              push(':', '#4a4a4a'); // Глубокая тень по краям сферы
             } else {
-              pushChar('.', '#dcdcdc');
+              push('.', '#222222');
             }
           }
         }
+
         if (buffer) {
           html += currentColor ? `<span style="color:${currentColor}">${buffer}</span>` : buffer;
         }
@@ -184,22 +217,24 @@
     }
 
     setInterval(() => {
-      if (!touchTimeout && Math.random() < 0.03) {
-        if (Math.random() < 0.75) {
-          tx = 0; ty = 0;
+      // Случайные резкие 3D-повороты сферы, если не трогают экран
+      if (!touchTimeout && Math.random() < 0.035) {
+        if (Math.random() < 0.65) {
+          targetYaw = 0;
+          targetPitch = 0;
         } else {
-          tx = (Math.random() - 0.5) * 6;
-          ty = (Math.random() - 0.5) * 2.4;
+          targetYaw = (Math.random() - 0.5) * 1.1;
+          targetPitch = (Math.random() - 0.5) * 0.7;
         }
       }
 
-      lx += (tx - lx) * 0.35;
-      ly += (ty - ly) * 0.35;
+      yaw += (targetYaw - yaw) * 0.28;
+      pitch += (targetPitch - pitch) * 0.28;
 
-      bt += 0.05;
-      if (!isBlinking && bt > 3.0 + Math.random() * 3.0) {
+      blinkTimer += 0.05;
+      if (!isBlinking && blinkTimer > 3.2 + Math.random() * 3.0) {
         isBlinking = true;
-        bt = 0;
+        blinkTimer = 0;
       }
 
       if (isBlinking) {
